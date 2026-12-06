@@ -33,14 +33,14 @@ try:
     null_handling_mode = arcpy.GetParameterAsText(4)  # 4 - Handling of empty grid cells
 
     # --- USER-DEFINED OUTPUT PARAMETERS ---
-    out_fc_path = arcpy.GetParameterAsText(5)     # 5 - Output feature class path (DE Feature Class)
+    out_fc_path = arcpy.GetParameterAsText(6)     # 5 - Output feature class path (DE Feature Class)
 
     # Domyślne nazwy pól wynikowych. Używane, gdy użytkownik pozostawi pole puste.
     default_raw_field = "R_Nc_feature_A"
     default_std_field = "SR_Nc_feature_A"
 
-    out_raw_field = (arcpy.GetParameterAsText(6) or "").strip()   # 6 - Output partial criteria field name
-    out_std_field = (arcpy.GetParameterAsText(7) or "").strip()   # 7 - Output std. partial criteria field name
+    out_raw_field = (arcpy.GetParameterAsText(7) or "").strip()   # 6 - Output partial criteria field name
+    out_std_field = (arcpy.GetParameterAsText(8) or "").strip()   # 7 - Output std. partial criteria field name
 
     if not out_raw_field:
         out_raw_field = default_raw_field

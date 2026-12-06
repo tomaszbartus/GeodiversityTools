@@ -19,12 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **New Raster Metrics (`R_SDm`, `R_SDcm`):** Introduced Modified Standard Deviation (`R_SDm`) and Modified Circular Standard Deviation (`R_SDcm`) for continuous and circular raster features. Both incorporate user-defined slope-based filtering (`slope <= threshold`) to eliminate high-variability artifacts in flat topography (e.g., aspect noise on flat terrain).
 - **Aggregation Tool (`AR`):** Added a comprehensive assessment aggregation tool supporting custom weighting of partial geodiversity criteria.
 - **Core Architecture Module (`geodiversity_core`):** Implemented a centralized core module standardizing input validations, environment settings (`memory\` workspace enforcement, Z/M flag disabling), lock removal, and robust error handling.
-- **Auxiliary Outputs for `R_M`:** Enabled automatic export of analytical profile lines (`RM_Lines`) and extreme/border points (`RM_Points`) to the target Geodatabase for advanced verification and scientific visualization.
+- **Auxiliary Outputs for `R_M`:** Added optional export of analytical profile lines (`RM_Lines`; global lines with a `Direction` attribute, one per unique centroid row/column) and extreme/border points (`RM_Points`; `Direction`, `Z` and `StatZoneID` attributes) to the target Geodatabase for advanced verification and scientific visualization. Controlled by `generate_profile_lines` and `generate_extreme_points` (default off); the index calculation is unchanged.
+- **Diversity-domain naming (`diversity_domain`):** Added a D/GEO/MOR/PED/HYD/TOP selector to all partial-criterion tools (AR excluded) and unified default output names: `<Domain>_<Feature>_<ToolID>` for output feature classes and `<Feature>_<ToolID>` / `STD_<Feature>_<ToolID>` for fields. Names are derived from the input feature layer name and the selected domain; the domain is naming-only and does not affect calculations.
 
 ### Changed
 - **Architectural Shift (Non-Destructive Processing):** Re-engineered the output workflow. Instead of modifying attributes directly within the input analytical grid, every tool now generates a dedicated, standalone polygon feature class containing both raw and globally Min-Max standardized criteria fields.
 - **In-Memory Optimization:** Standardized intermediate geoprocessing steps to execute entirely within the fast `memory\` workspace, significantly reducing disk I/O overhead and improving execution speed.
-- **Standardized Parameter Schema:** Unified all raster and vector tools to follow a consistent 6-parameter form configuration pattern (inputs, operational thresholds, paths, and dynamic field naming).
+- **Standardized Parameter Schema:** Unified all raster and vector tools to follow a consistent parameter schema (inputs, optional diversity domain, operational thresholds, paths, and dynamic field naming).
 
 ### Fixed
 - **Topographic Noise:** Resolved false high-diversity values caused by unstable topographic derivatives (such as aspect or curvature) on flat landforms.

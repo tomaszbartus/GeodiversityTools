@@ -4,7 +4,7 @@ Toolbox: GeodiversityTools (for ArcGIS Pro)
 Tool: R_M (Steinhaus Vertical Relief Index for Raster)
 Version: v.1.0.0.
 Short description: Calculates the Steinhaus Vertical Relief Index (R_M) (Steinhaus, 1947) for a selected landscape feature (raster) within each polygon of an analytical grid and performs Min-Max standardization.
-Exports profile lines (RM_Lines) and extreme points (RM_Points) to the target GDB.
+Optionally exports profile lines (RM_Lines) and profile points (RM_Points) to the target GDB.
 Author: Tomasz Bartuś (bartus[at]agh.edu.pl)
 2026-11-11
 """
@@ -40,9 +40,20 @@ try:
     grid_id_field = arcpy.GetParameterAsText(2)  # Pole identyfikatora strefy w siatce
 
     # --- USER-DEFINED OUTPUT PARAMETERS ---
-    output_fc_path = arcpy.GetParameterAsText(3)  # Ścieżka wyjściowej klasy obiektów
-    output_raw_field = arcpy.GetParameterAsText(4)  # Nazwa pola surowego wskaźnika R_M
-    output_std_field = arcpy.GetParameterAsText(5)  # Nazwa pola zestandaryzowanego (Min-Max)
+    output_fc_path = arcpy.GetParameterAsText(4)  # Ścieżka wyjściowej klasy obiektów
+    output_raw_field = arcpy.GetParameterAsText(5)  # Nazwa pola surowego wskaźnika R_M
+    output_std_field = arcpy.GetParameterAsText(6)  # Nazwa pola zestandaryzowanego (Min-Max)
+    generate_profile_lines = (arcpy.GetParameterAsText(7) or "false").strip().lower() in ("true", "1", "yes")
+    generate_extreme_points = (arcpy.GetParameterAsText(8) or "false").strip().lower() in ("true", "1", "yes")
+    default_raw_field = "R_M_feature_R"
+    default_std_field = "SR_M_feature_R"
+    if not output_raw_field:
+        output_raw_field = default_raw_field
+        arcpy.AddMessage(f"Raw output field not provided; using default '{default_raw_field}'.")
+    if not output_std_field:
+        output_std_field = default_std_field
+        arcpy.AddMessage(f"Standardized output field not provided; using default '{default_std_field}'.")
+
 
     # ----------------------------------------------------------------------
     # WORKSPACE AND METADATA
@@ -130,13 +141,12 @@ try:
         arcpy.management.Delete(profile_fc)
     arcpy.management.CreateFeatureclass("memory", "profile_lines", "POLYLINE", spatial_reference=grid_sr)
     arcpy.management.AddField(profile_fc, "Direction", "TEXT")
-    arcpy.management.AddField(profile_fc, "StatZoneID", "LONG")
 
     profile_oid_map = {}
-    with arcpy.da.InsertCursor(profile_fc, ["SHAPE@", "Direction", "StatZoneID"]) as icursor:
+    with arcpy.da.InsertCursor(profile_fc, ["SHAPE@", "Direction"]) as icursor:
         for pl in profiles:
             line_geom = arcpy.Polyline(arcpy.Array([arcpy.Point(*pl.start), arcpy.Point(*pl.end)]), grid_sr)
-            oid = icursor.insertRow([line_geom, pl.direction, pl.stat_zone_id])
+            oid = icursor.insertRow([line_geom, pl.direction])
             profile_oid_map[pl] = oid
 
     # ----------------------------------------------------------------------
@@ -456,23 +466,36 @@ try:
 
     out_lines_path = fr"{target_gdb}\RM_Lines"
     out_points_path = fr"{target_gdb}\RM_Points"
+    exported_paths = []
 
-    arcpy.AddMessage(f"Exporting profile lines to: {out_lines_path}...")
-    if arcpy.Exists(out_lines_path):
-        arcpy.management.Delete(out_lines_path)
-    arcpy.management.CopyFeatures(profile_fc, out_lines_path)
+    if generate_profile_lines:
+        arcpy.AddMessage(f"Exporting profile lines to: {out_lines_path}...")
+        if arcpy.Exists(out_lines_path):
+            arcpy.management.Delete(out_lines_path)
+        arcpy.management.CopyFeatures(profile_fc, out_lines_path)
+        exported_paths.append(out_lines_path)
+    else:
+        arcpy.AddMessage("Profile lines export skipped (Generate profile lines unchecked).")
 
-    arcpy.AddMessage(f"Exporting extreme points to: {out_points_path}...")
-    if arcpy.Exists(out_points_path):
-        arcpy.management.Delete(out_points_path)
-    arcpy.management.CopyFeatures(all_points_fc, out_points_path)
+    if generate_extreme_points:
+        arcpy.AddMessage(f"Exporting profile points to: {out_points_path}...")
+        if arcpy.Exists(out_points_path):
+            arcpy.management.Delete(out_points_path)
+        arcpy.management.CopyFeatures(all_points_fc, out_points_path)
+        exported_paths.append(out_points_path)
+    else:
+        arcpy.AddMessage("Profile points export skipped (Generate profile points unchecked).")
 
     # Dodanie pomocniczych warstw do aktywnej mapy
-    aprx = arcpy.mp.ArcGISProject("CURRENT")
-    map_obj = aprx.activeMap
-    if map_obj:
-        map_obj.addDataFromPath(out_lines_path)
-        map_obj.addDataFromPath(out_points_path)
+    if exported_paths:
+        try:
+            aprx = arcpy.mp.ArcGISProject("CURRENT")
+            map_obj = aprx.activeMap
+            if map_obj:
+                for path in exported_paths:
+                    map_obj.addDataFromPath(path)
+        except Exception:
+            arcpy.AddWarning("Auxiliary outputs were created but could not be added to the current map.")
 
     arcpy.AddMessage("Steinhaus Vertical Relief Index calculated successfully.")
 

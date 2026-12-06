@@ -100,6 +100,22 @@ GeodiversityTools/
 
 ---
 
+## Naming convention
+
+Tool identifiers follow `<Geometry>_<Metric>` (e.g., `P_Ne`, `A_Nc`, `L_Tl`, `R_SD`, `R_SDc`, `R_SDm`, `R_SDcm`, `R_M`).
+
+Partial criteria use a diversity-domain prefix: `D` (generic diversity), `GEO` (geological diversity), `MOR` (morphological diversity), `PED` (pedological diversity), `HYD` (hydrological diversity), `TOP` (topoclimatic diversity). `GD` denotes geodiversity as a whole (the aggregated model).
+
+Default output names are generated from the selected domain, the input feature layer name, and the tool ID:
+
+- output feature class: `<Domain>_<Feature>_<ToolID>` (e.g., `GEO_Lito_A_SHDI`),
+- raw criterion field: `<Feature>_<ToolID>` (e.g., `Lito_A_SHDI`),
+- standardized criterion field: `STD_<Feature>_<ToolID>` (e.g., `STD_Lito_A_SHDI`).
+
+The `diversity_domain` parameter is used for naming only and does not affect calculations. The default value is `D`.
+
+---
+
 ## Test Data
 
 Test data have been prepared for testing diversity indices. For more information, see:

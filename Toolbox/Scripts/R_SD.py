@@ -26,9 +26,18 @@ try:
     grid_id_field = arcpy.GetParameterAsText(2)  # Pole identyfikatora strefy
 
     # --- USER-DEFINED OUTPUT PARAMETERS ---
-    output_fc_path = arcpy.GetParameterAsText(3)  # Ścieżka wyjściowej klasy obiektów
-    output_raw_field = arcpy.GetParameterAsText(4)  # Nazwa pola surowego odchylenia standardowego
-    output_std_field = arcpy.GetParameterAsText(5)  # Nazwa pola zestandaryzowanego (Min-Max)
+    output_fc_path = arcpy.GetParameterAsText(4)  # Ścieżka wyjściowej klasy obiektów
+    output_raw_field = arcpy.GetParameterAsText(5)  # Nazwa pola surowego odchylenia standardowego
+    output_std_field = arcpy.GetParameterAsText(6)  # Nazwa pola zestandaryzowanego (Min-Max)
+    default_raw_field = "R_SD_feature_R"
+    default_std_field = "SR_SD_feature_R"
+    if not output_raw_field:
+        output_raw_field = default_raw_field
+        arcpy.AddMessage(f"Raw output field not provided; using default '{default_raw_field}'.")
+    if not output_std_field:
+        output_std_field = default_std_field
+        arcpy.AddMessage(f"Standardized output field not provided; using default '{default_std_field}'.")
+
 
     # ----------------------------------------------------------------------
     # WORKSPACE, PREFIX AND INTERMEDIATE DATASETS
