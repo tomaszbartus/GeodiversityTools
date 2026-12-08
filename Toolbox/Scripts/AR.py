@@ -2,164 +2,451 @@
 """
 Toolbox: GeodiversityTools (for ArcGIS Pro)
 Tool: AR (Aggregating Ratings)
-Version: v.1.0.0.
-Short description: Aggregates multiple standardized partial criteria feature classes (with optional weights) into a final summary geodiversity index and performs Min-Max standardization.
+Version: v.1.0.0
+Short description: Aggregates multiple standardized partial criteria feature classes that are full copies of the same analytical grid. The first criterion is used as the spatial template; OBJECTID is the join key.
 Author: Tomasz Bartuś (bartus[at]agh.edu.pl)
-2026-11-11
+2026-12-08
+
+Parameter order (v1.1.0):
+  0 criteria_table      (layer, field, weight)
+  1 output_fc_path      (output feature class)
+  2 output_sum_field    (default R_AR)
+  3 output_std_field    (default SR_AR)
+
+The grid and its identification field are intentionally not parameters:
+all criteria must be full copies of the same analytical grid, so their
+geometry and OBJECTID already define the output frame.
 """
 
 import arcpy
 import csv
+import hashlib
 import io
+import os
+
 import geodiversity_core as core
 
 arcpy.env.overwriteOutput = True
 arcpy.env.outputZFlag = "Disabled"
 arcpy.env.outputMFlag = "Disabled"
 
-try:
-    # --- INPUT PARAMETERS (Zgodnie z konfiguracją w ArcGIS Pro) ---
-    criteria_table = arcpy.GetParameterAsText(0)  # [0] Tabela wartości: [Kryterium, Pole, Waga]
-    grid_fl = arcpy.GetParameterAsText(1)  # [1] Bazowa siatka analityczna
-    grid_id_field = arcpy.GetParameterAsText(2)  # [2] Pole identyfikatora siatki
+DEFAULT_SUM_FIELD = "R_AR"
+DEFAULT_STD_FIELD = "SR_AR"
+NUMERIC_FIELD_TYPES = ("Double", "Single", "Integer", "SmallInteger", "BigInteger")
+RESERVED_FIELD_NAMES = {
+    "objectid", "oid", "fid", "shape", "shape_length", "shape_area",
+    "shape_leng", "shape_len",
+}
 
-    # --- USER-DEFINED OUTPUT PARAMETERS ---
-    output_fc_path = arcpy.GetParameterAsText(3)  # [3] Ścieżka wyjściowej klasy obiektów
 
-    # Domyślne nazwy pól wynikowych. Używane, gdy użytkownik pozostawi pole puste.
-    default_sum_field = "R_AR"
-    default_std_field = "SR_AR"
+# ----------------------------------------------------------------------
+# small validation helpers
+# ----------------------------------------------------------------------
+def _fail(message):
+    arcpy.AddError(message)
+    raise arcpy.ExecuteError
 
-    output_sum_field = (arcpy.GetParameterAsText(4) or "").strip()  # [4] Nazwa pola sumy atrybutów
-    output_std_field = (arcpy.GetParameterAsText(5) or "").strip()  # [5] Nazwa pola zestandaryzowanej sumy
 
-    if not output_sum_field:
-        output_sum_field = default_sum_field
-        arcpy.AddMessage(f"Sum output field not provided; using default '{default_sum_field}'.")
+def _catalog_path(dataset):
+    try:
+        return arcpy.Describe(dataset).catalogPath
+    except Exception:
+        return dataset
 
-    if not output_std_field:
-        output_std_field = default_std_field
-        arcpy.AddMessage(f"Standardized output field not provided; using default '{default_std_field}'.")
 
-    # Parsowanie Table of values z inteligentną obsługą domyślnej wagi (1.0)
-    criteria_rows = []
-    if criteria_table:
-        rows_raw = criteria_table.split(";")
-        for row_str in rows_raw:
-            row_str = row_str.strip()
-            if not row_str:
-                continue
+def _norm_path(path):
+    return os.path.normcase(os.path.abspath(path)).rstrip("\\/")
 
-            f = io.StringIO(row_str)
-            reader = csv.reader(f, delimiter=' ')
-            parts = next(reader, None)
 
-            if parts:
-                try:
-                    # Próbujemy pobrać wagę jako ostatni element
-                    weight = float(parts[-1])
-                    field_name = parts[-2]
-                    layer_path = " ".join(parts[:-2]).strip("'").strip('"')
-                except (ValueError, IndexError):
-                    # Jeśli waga nie została podana (lub nie jest liczbą), domyślnie przyjmujemy 1.0
-                    weight = 1.0
-                    if len(parts) >= 2:
-                        field_name = parts[-1]
-                        layer_path = " ".join(parts[:-1]).strip("'").strip('"')
-                    else:
-                        continue
+def _same_spatial_reference(a, b):
+    if a is None or b is None:
+        return a is b
+    if a.factoryCode and b.factoryCode:
+        return a.factoryCode == b.factoryCode
+    return a.exportToString().strip().lower() == b.exportToString().strip().lower()
 
-                criteria_rows.append((layer_path, field_name, weight))
 
-    if not criteria_rows:
-        raise Exception("No valid criteria rows provided in the Value Table.")
-
-    arcpy.AddMessage(f"Loaded {len(criteria_rows)} criteria rows for aggregation.")
-
-    # 1. Walidacja siatki bazowej i utworzenie wyjściowej klasy obiektów
-    core.check_gdb_feature(grid_fl)
-    core.check_2d(grid_fl, "Analytical grid")
-
-    # Nazwa pola może dotrzeć w postaci kwalifikowanej ("grid_1000.OBJECTID").
-    grid_id_field = core.resolve_field_name(
-        grid_fl, grid_id_field, "Analytical grid identification field"
+def _extent_close(a, b):
+    if a is None or b is None:
+        return False
+    width = max(abs(a.XMax - a.XMin), abs(b.XMax - b.XMin), 1.0)
+    height = max(abs(a.YMax - a.YMin), abs(b.YMax - b.YMin), 1.0)
+    tolerance = 1e-6 * max(width, height)
+    return all(
+        abs(getattr(a, key) - getattr(b, key)) <= tolerance
+        for key in ("XMin", "YMin", "XMax", "YMax")
     )
 
-    arcpy.AddMessage(f"Creating output feature class from reference grid at: {output_fc_path}...")
+
+def _validate_output_workspace(output_fc_path):
+    if not output_fc_path or not output_fc_path.strip():
+        _fail("Error: Output feature class path is empty.")
+    if output_fc_path.lower().endswith(".shp"):
+        _fail(
+            f"Error: Output '{output_fc_path}' is a shapefile. "
+            f"Geodiversity Tools require GDB feature classes."
+        )
+    workspace = os.path.dirname(output_fc_path)
+    if workspace and not arcpy.Exists(workspace):
+        _fail(f"Error: Output workspace '{workspace}' does not exist.")
+    if workspace:
+        desc = arcpy.Describe(workspace)
+        if getattr(desc, "workspaceType", None) == "FileSystem":
+            _fail(
+                f"Error: Output workspace '{workspace}' is a folder, not a "
+                f"geodatabase. Choose a feature class inside a geodatabase."
+            )
+
+
+def _validate_field_name(name, role, other_name):
+    if not name or not name.strip():
+        _fail(f"Error: {role} name is empty.")
+    name = name.strip()
+    if len(name) > 64:
+        _fail(f"Error: {role} name '{name}' is longer than 64 characters.")
+    if not name[0].isalpha() or not all(ch.isalnum() or ch in "_ " for ch in name):
+        _fail(
+            f"Error: {role} name '{name}' is not a valid geodatabase field "
+            f"name. Use letters, digits, underscores and spaces, starting "
+            f"with a letter."
+        )
+    if other_name and name.lower() == other_name.strip().lower():
+        _fail(
+            f"Error: {role} name '{name}' is the same as the other output "
+            f"field name. Choose two different names."
+        )
+    if name.lower() in RESERVED_FIELD_NAMES:
+        _fail(
+            f"Error: {role} name '{name}' is a system field name. "
+            f"Choose another name."
+        )
+    return name
+
+
+def _check_polygon_layer(layer, role):
+    core.check_gdb_feature(layer)
+    core.check_2d(layer, role)
+    desc = arcpy.Describe(layer)
+    if desc.shapeType != "Polygon":
+        _fail(
+            f"Error: {role} '{desc.name}' has geometry type "
+            f"'{desc.shapeType}'. AR requires polygon feature classes."
+        )
+    return desc
+
+
+def _geometry_hash(wkb):
+    if wkb is None:
+        return None
+    return hashlib.sha1(bytes(wkb)).hexdigest()
+
+
+# ----------------------------------------------------------------------
+# criteria table parsing
+# ----------------------------------------------------------------------
+def _parse_criteria_table(raw):
+    rows = []
+    if not raw:
+        return rows
+    for row_str in raw.split(";"):
+        row_str = row_str.strip()
+        if not row_str:
+            continue
+        reader = csv.reader(io.StringIO(row_str), delimiter=" ")
+        parts = next(reader, None)
+        if not parts:
+            continue
+        try:
+            weight = float(parts[-1])
+            field_name = parts[-2]
+            layer_path = " ".join(parts[:-2]).strip("'").strip('"')
+        except (ValueError, IndexError):
+            weight = 1.0
+            if len(parts) >= 2:
+                field_name = parts[-1]
+                layer_path = " ".join(parts[:-1]).strip("'").strip('"')
+            else:
+                continue
+        if layer_path and field_name:
+            rows.append((layer_path, field_name, weight))
+    return rows
+
+
+# ----------------------------------------------------------------------
+# template and criterion validation
+# ----------------------------------------------------------------------
+def _read_template(layer):
+    desc = _check_polygon_layer(layer, "Template criterion")
+    count = int(arcpy.management.GetCount(layer)[0])
+    if count == 0:
+        _fail(f"Error: Template criterion '{desc.name}' has no features.")
+
+    oids = set()
+    hashes = {}
+    with arcpy.da.SearchCursor(layer, ["OID@", "SHAPE@WKB"]) as cursor:
+        for oid, wkb in cursor:
+            if oid is None:
+                _fail(f"Error: Template criterion '{desc.name}' contains a NULL OBJECTID.")
+            if oid in oids:
+                _fail(f"Error: Template criterion '{desc.name}' contains duplicate OBJECTID {oid}.")
+            geometry_hash = _geometry_hash(wkb)
+            if geometry_hash is None:
+                _fail(f"Error: Template criterion '{desc.name}' contains empty geometry at OBJECTID {oid}.")
+            oids.add(oid)
+            hashes[oid] = geometry_hash
+
+    if len(oids) != count:
+        _fail(
+            f"Error: Template criterion '{desc.name}' returned {len(oids)} "
+            f"OBJECTIDs but GetCount reports {count}."
+        )
+    return {
+        "layer": layer,
+        "desc": desc,
+        "count": count,
+        "oids": oids,
+        "hashes": hashes,
+    }
+
+
+def _read_criterion(layer, field_value, template):
+    desc = _check_polygon_layer(layer, "Criterion")
+    name = desc.name
+
+    if not _same_spatial_reference(desc.spatialReference, template["desc"].spatialReference):
+        _fail(
+            f"Error: Criterion '{name}' has a different coordinate system "
+            f"than the template criterion '{template['desc'].name}'. "
+            f"All criteria must be copies of the same analytical grid."
+        )
+    if not _extent_close(desc.extent, template["desc"].extent):
+        _fail(
+            f"Error: Criterion '{name}' has a different extent than the "
+            f"template criterion '{template['desc'].name}'. All criteria "
+            f"must be copies of the same analytical grid."
+        )
+
+    count = int(arcpy.management.GetCount(layer)[0])
+    if count != template["count"]:
+        _fail(
+            f"Error: Criterion '{name}' has {count} features, but the "
+            f"template criterion has {template['count']}. All criteria must "
+            f"be full copies of the same analytical grid."
+        )
+
+    field_name = core.resolve_field_name(
+        layer, field_value, f"Criterion value field ({name})"
+    )
+    field_obj = next(
+        (f for f in arcpy.ListFields(layer) if f.name.lower() == field_name.lower()),
+        None,
+    )
+    if field_obj is None:
+        _fail(f"Error: Field '{field_name}' was not found in criterion '{name}'.")
+    if field_obj.type not in NUMERIC_FIELD_TYPES:
+        _fail(
+            f"Error: Criterion field '{field_name}' in '{name}' has type "
+            f"'{field_obj.type}'. AR requires a numeric field."
+        )
+
+    values = {}
+    seen = set()
+    with arcpy.da.SearchCursor(layer, ["OID@", field_name, "SHAPE@WKB"]) as cursor:
+        for oid, value, wkb in cursor:
+            if oid is None:
+                _fail(f"Error: Criterion '{name}' contains a NULL OBJECTID.")
+            if oid in seen:
+                _fail(f"Error: Criterion '{name}' contains duplicate OBJECTID {oid}.")
+            if oid not in template["oids"]:
+                _fail(
+                    f"Error: Criterion '{name}' contains OBJECTID {oid}, which "
+                    f"is absent from the template criterion. All criteria must "
+                    f"be copies of the same analytical grid."
+                )
+            geometry_hash = _geometry_hash(wkb)
+            if geometry_hash is None:
+                _fail(f"Error: Criterion '{name}' has empty geometry at OBJECTID {oid}.")
+            if geometry_hash != template["hashes"][oid]:
+                _fail(
+                    f"Error: Criterion '{name}' has geometry that differs from "
+                    f"the template criterion at OBJECTID {oid}. All criteria "
+                    f"must be copies of the same analytical grid."
+                )
+            seen.add(oid)
+            values[oid] = float(value) if value is not None else 0.0
+
+    missing = template["oids"] - seen
+    if missing:
+        preview = ", ".join(str(v) for v in sorted(missing)[:5])
+        suffix = "..." if len(missing) > 5 else ""
+        _fail(
+            f"Error: Criterion '{name}' is missing {len(missing)} OBJECTID(s) "
+            f"present in the template criterion: {preview}{suffix}. All "
+            f"criteria must be full copies of the same analytical grid."
+        )
+    return values
+
+
+# ----------------------------------------------------------------------
+# output creation and writing
+# ----------------------------------------------------------------------
+def _create_output(template, output_fc_path, output_sum_field, output_std_field):
     if arcpy.Exists(output_fc_path):
         arcpy.management.Delete(output_fc_path)
 
-    # Klonujemy geometrię oryginalnej siatki jako bazę wynikową (non-destructive)
-    arcpy.management.CopyFeatures(grid_fl, output_fc_path)
-    while not arcpy.Exists(output_fc_path):
-        pass
+    arcpy.management.CopyFeatures(template["layer"], output_fc_path)
+    if not arcpy.Exists(output_fc_path):
+        _fail(f"Error: Output '{output_fc_path}' was not created.")
 
-    # 2. Odczyt danych z poszczególnych kryteriów do słowników RAM i obliczenie sumy ważonej
-    aggregated_scores = {}
-    total_weight = 0.0
+    output_oids = set()
+    with arcpy.da.SearchCursor(output_fc_path, ["OID@"]) as cursor:
+        for (oid,) in cursor:
+            output_oids.add(oid)
+    if output_oids != template["oids"]:
+        arcpy.management.Delete(output_fc_path)
+        _fail(
+            "Error: OBJECTIDs in the output feature class do not match the "
+            "template criterion. The output was removed. Rebuild the criteria "
+            "from the same analytical grid and try again."
+        )
 
-    for idx, (layer, field, weight) in enumerate(criteria_rows):
-        arcpy.AddMessage(f"Processing criterion {idx + 1}: {layer} (Field: {field}, Weight: {weight})...")
-        core.check_gdb_feature(layer)
+    # Remove all criterion attributes; keep only geometry and system fields.
+    fields_to_delete = []
+    for field in arcpy.ListFields(output_fc_path):
+        if field.type in ("OID", "Geometry"):
+            continue
+        if field.name.lower() in ("shape_length", "shape_area"):
+            continue
+        fields_to_delete.append(field.name)
+    if fields_to_delete:
+        arcpy.management.DeleteField(output_fc_path, fields_to_delete)
 
-        layer_dict = {}
-        with arcpy.da.SearchCursor(layer, [grid_id_field, field]) as cursor:
-            for row in cursor:
-                g_id = row[0]
-                val = row[1]
-                if g_id is not None:
-                    layer_dict[g_id] = float(val) if val is not None else 0.0
+    arcpy.management.AddField(
+        output_fc_path, output_sum_field, "DOUBLE", field_alias=output_sum_field
+    )
+    arcpy.management.AddField(
+        output_fc_path, output_std_field, "DOUBLE", field_alias=output_std_field
+    )
+    return output_fc_path
 
-        for g_id, val in layer_dict.items():
-            if g_id not in aggregated_scores:
-                aggregated_scores[g_id] = 0.0
-            aggregated_scores[g_id] += val * weight
 
-        total_weight += weight
-
-    # 3. Dodanie nowych pól wynikowych do docelowej klasy obiektów
-    arcpy.management.AddField(output_fc_path, output_sum_field, "DOUBLE", field_alias=output_sum_field)
-    arcpy.management.AddField(output_fc_path, output_std_field, "DOUBLE", field_alias=output_std_field)
-
-    # 4. Zapis surowych sum do nowej klasy obiektów oraz zebranie wartości do Min-Max
-    raw_sums = []
-    with arcpy.da.UpdateCursor(output_fc_path, [grid_id_field, output_sum_field]) as cursor:
+def _write_output(output_fc_path, sums, output_sum_field, output_std_field):
+    raw_values = []
+    with arcpy.da.UpdateCursor(output_fc_path, ["OID@", output_sum_field]) as cursor:
         for row in cursor:
-            g_id = row[0]
-            if g_id in aggregated_scores:
-                s_val = aggregated_scores[g_id]
-                row[1] = s_val
-                raw_sums.append(s_val)
-            else:
-                row[1] = 0.0
-                raw_sums.append(0.0)
+            raw_value = sums.get(row[0], 0.0)
+            row[1] = raw_value
             cursor.updateRow(row)
+            raw_values.append(raw_value)
 
-    # 5. Min-Max Standardization ostatecznej sumy
-    arcpy.AddMessage("Calculating Min-Max standardization for aggregated index...")
-    min_sum = float(min(raw_sums)) if raw_sums else 0.0
-    max_sum = float(max(raw_sums)) if raw_sums else 0.0
+    if not raw_values:
+        _fail("Error: The output feature class contains no rows.")
 
-    with arcpy.da.UpdateCursor(output_fc_path, [output_sum_field, output_std_field]) as cursor:
-        for row in cursor:
-            raw_v = row[0]
-            if raw_v is None:
-                row[1] = 0.0
+    min_sum = float(min(raw_values))
+    max_sum = float(max(raw_values))
+
+    with arcpy.da.UpdateCursor(
+        output_fc_path, [output_sum_field, output_std_field]
+    ) as cursor:
+        for raw_value, _std in cursor:
+            if raw_value is None:
+                std_value = 0.0
             elif max_sum == min_sum:
-                row[1] = 0.0
+                std_value = 0.0
             else:
-                row[1] = (raw_v - min_sum) / (max_sum - min_sum)
-            cursor.updateRow(row)
+                std_value = (float(raw_value) - min_sum) / (max_sum - min_sum)
+            cursor.updateRow([raw_value, std_value])
 
-    # 6. Automatyczne dodanie do aktywnej mapy w ArcGIS Pro.
-    #    Poza ArcGIS Pro (lub bez aktywnej mapy) nie przerywamy narzędzia —
-    #    output jest już zapisany, więc zgłaszamy tylko ostrzeżenie.
+
+# ----------------------------------------------------------------------
+# main
+# ----------------------------------------------------------------------
+try:
+    # --- INPUT PARAMETERS (v1.1.0 order) ---
+    criteria_table = arcpy.GetParameterAsText(0)
+    output_fc_path = arcpy.GetParameterAsText(1)
+    output_sum_field = (arcpy.GetParameterAsText(2) or "").strip()
+    output_std_field = (arcpy.GetParameterAsText(3) or "").strip()
+
+    if not output_sum_field:
+        output_sum_field = DEFAULT_SUM_FIELD
+        arcpy.AddMessage(
+            f"Sum output field not provided; using default '{DEFAULT_SUM_FIELD}'."
+        )
+    if not output_std_field:
+        output_std_field = DEFAULT_STD_FIELD
+        arcpy.AddMessage(
+            f"Standardized output field not provided; using default "
+            f"'{DEFAULT_STD_FIELD}'."
+        )
+
+    criteria_rows = _parse_criteria_table(criteria_table)
+    if not criteria_rows:
+        _fail("Error: No valid criteria rows provided in the Value Table.")
+
+    # Resolve layers to catalog paths, so selections/definition queries do not
+    # silently reduce the input below a full copy of the analytical grid.
+    resolved_rows = []
+    for layer, field_value, weight in criteria_rows:
+        resolved_rows.append((_catalog_path(layer), field_value, weight))
+    criteria_rows = resolved_rows
+
+    # Output path and field-name validation before anything is deleted.
+    _validate_output_workspace(output_fc_path)
+    output_sum_field = _validate_field_name(
+        output_sum_field, "Raw output field", output_std_field
+    )
+    output_std_field = _validate_field_name(
+        output_std_field, "Standardized output field", output_sum_field
+    )
+
+    protected = {_norm_path(layer) for layer, _f, _w in criteria_rows}
+    output_catalog = (
+        _catalog_path(output_fc_path)
+        if arcpy.Exists(output_fc_path)
+        else output_fc_path
+    )
+    if _norm_path(output_catalog) in protected:
+        _fail(
+            f"Error: Output '{output_fc_path}' points to an input criterion. "
+            f"Choose a different output location."
+        )
+
+    arcpy.AddMessage(
+        f"Loaded {len(criteria_rows)} criteria rows for aggregation."
+    )
+
+    # The first criterion is the spatial template for the output.
+    template = _read_template(criteria_rows[0][0])
+    arcpy.AddMessage(
+        f"Using the first criterion as template: "
+        f"'{template['desc'].name}' ({template['count']} features)."
+    )
+
+    # Read and validate every criterion; collect values by OBJECTID.
+    sums = {oid: 0.0 for oid in template["oids"]}
+    for index, (layer, field_value, weight) in enumerate(criteria_rows, start=1):
+        name = arcpy.Describe(layer).name
+        arcpy.AddMessage(
+            f"Processing criterion {index}: '{name}' "
+            f"(field: {field_value}, weight: {weight})."
+        )
+        values = _read_criterion(layer, field_value, template)
+        for oid, value in values.items():
+            sums[oid] += value * weight
+
+    # Copy the template, keep geometry + OBJECTID, drop criterion attributes.
+    _create_output(template, output_fc_path, output_sum_field, output_std_field)
+    _write_output(output_fc_path, sums, output_sum_field, output_std_field)
+    arcpy.AddMessage("Aggregation and Min-Max standardization completed.")
+
+    # Add to the active map when running inside ArcGIS Pro.
     try:
         aprx = arcpy.mp.ArcGISProject("CURRENT")
         map_obj = aprx.activeMap
         if map_obj:
             map_obj.addDataFromPath(output_fc_path)
-        arcpy.AddMessage("Aggregation completed successfully. Output layer added to map.")
+        arcpy.AddMessage("Output layer added to the active map.")
     except Exception as exc:
         arcpy.AddWarning(
             f"Aggregation completed successfully, but the output could not be "
@@ -169,9 +456,11 @@ try:
 except arcpy.ExecuteError:
     arcpy.AddError("Geoprocessing error occurred:")
     arcpy.AddError(arcpy.GetMessages(2))
+    raise
 
-except Exception as e:
-    arcpy.AddError(f"Python error occurred: {str(e)}")
+except Exception as exc:
+    arcpy.AddError(f"Python error occurred: {exc}")
+    raise
 
 finally:
     arcpy.ClearWorkspaceCache_management()

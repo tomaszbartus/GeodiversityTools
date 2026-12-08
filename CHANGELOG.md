@@ -11,13 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Planned new metrics and diversity indices
 - Further improvements to vector and raster processing workflows
 - Updates to documentation and user guides
+- Align `P_Nc` with custom grid identifiers (currently `NEAR_FID` is mapped directly to `StatZoneID`, which assumes `OBJECTID` as the grid key)
 
 ---
 
 ## [1.0.0] - 2026-11-11
 ### Added
 - **New Raster Metrics (`R_SDm`, `R_SDcm`):** Introduced Modified Standard Deviation (`R_SDm`) and Modified Circular Standard Deviation (`R_SDcm`) for continuous and circular raster features. Both incorporate user-defined slope-based filtering (`slope <= threshold`) to eliminate high-variability artifacts in flat topography (e.g., aspect noise on flat terrain).
-- **Aggregation Tool (`AR`):** Added a comprehensive assessment aggregation tool supporting custom weighting of partial geodiversity criteria.
+- **Aggregation Tool (`AR`):** Added Aggregating Ratings (AR) for combining standardized partial criteria with optional weights and Min–Max standardization. Criteria must be full copies of the same analytical grid; the first criterion is the spatial template, and the output inherits its geometry and `OBJECTID`. The output keeps the inherited `OBJECTID` and the `R_AR` and `SR_AR` fields; criterion-specific attributes are removed. The tool validates coordinate system, extent, feature count, `OBJECTID` set and geometry, and prevents the output path from overwriting a criterion.
 - **Core Architecture Module (`geodiversity_core`):** Implemented a centralized core module standardizing input validations, environment settings (`memory\` workspace enforcement, Z/M flag disabling), lock removal, and robust error handling.
 - **Auxiliary Outputs for `R_M`:** Added optional export of analytical profile lines (`RM_Lines`; global lines with a `Direction` attribute, one per unique centroid row/column) and extreme/border points (`RM_Points`; `Direction`, `Z` and `StatZoneID` attributes) to the target Geodatabase for advanced verification and scientific visualization. Controlled by `generate_profile_lines` and `generate_extreme_points` (default off); the index calculation is unchanged.
 - **Diversity-domain naming (`diversity_domain`):** Added a D/GEO/MOR/PED/HYD/TOP selector to all partial-criterion tools (AR excluded) and unified default output names: `<Domain>_<Feature>_<ToolID>` for output feature classes and `<Feature>_<ToolID>` / `STD_<Feature>_<ToolID>` for fields. Names are derived from the input feature layer name and the selected domain; the domain is naming-only and does not affect calculations.
