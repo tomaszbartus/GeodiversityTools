@@ -5,13 +5,14 @@ Tool: AR (Aggregating Ratings)
 Version: v.1.0.0
 Short description: Aggregates multiple standardized partial criteria feature classes that are full copies of the same analytical grid. The first criterion is used as the spatial template; OBJECTID is the join key.
 Author: Tomasz Bartuś (bartus[at]agh.edu.pl)
-2026-12-08
+2026-12-09
 
-Parameter order (v1.1.0):
+Parameter order (v1.0.0):
   0 criteria_table      (layer, field, weight)
-  1 output_fc_path      (output feature class)
-  2 output_sum_field    (default R_AR)
-  3 output_std_field    (default SR_AR)
+  1 diversity_domain   (D / GEO / MOR / PED / HYD / TOP; naming only)
+  2 output_fc_path      (output feature class)
+  3 output_sum_field    (default AR for D; <Domain>_AR otherwise)
+  4 output_std_field    (default STD_AR for D; <Domain>_STD_AR otherwise)
 
 The grid and its identification field are intentionally not parameters:
 all criteria must be full copies of the same analytical grid, so their
@@ -23,6 +24,7 @@ import csv
 import hashlib
 import io
 import os
+import re
 
 import geodiversity_core as core
 
@@ -30,8 +32,8 @@ arcpy.env.overwriteOutput = True
 arcpy.env.outputZFlag = "Disabled"
 arcpy.env.outputMFlag = "Disabled"
 
-DEFAULT_SUM_FIELD = "R_AR"
-DEFAULT_STD_FIELD = "SR_AR"
+DEFAULT_DOMAIN = "D"
+DOMAIN_CODES = ("D", "GEO", "MOR", "PED", "HYD", "TOP")
 NUMERIC_FIELD_TYPES = ("Double", "Single", "Integer", "SmallInteger", "BigInteger")
 RESERVED_FIELD_NAMES = {
     "objectid", "oid", "fid", "shape", "shape_length", "shape_area",
@@ -45,6 +47,27 @@ RESERVED_FIELD_NAMES = {
 def _fail(message):
     arcpy.AddError(message)
     raise arcpy.ExecuteError
+
+
+def _normalize_domain(raw):
+    text = (raw or "").strip().upper()
+    if not text:
+        return DEFAULT_DOMAIN
+    if text in DOMAIN_CODES:
+        return text
+    match = re.search(r"\(\s*(D|GEO|MOR|PED|HYD|TOP)\s*\)", text)
+    if match:
+        return match.group(1)
+    arcpy.AddWarning(
+        f"Diversity domain '{raw}' is not recognized; using '{DEFAULT_DOMAIN}'."
+    )
+    return DEFAULT_DOMAIN
+
+
+def _default_field_names(domain):
+    if domain == DEFAULT_DOMAIN:
+        return "AR", "STD_AR"
+    return f"{domain}_AR", f"{domain}_STD_AR"
 
 
 def _catalog_path(dataset):
@@ -144,33 +167,93 @@ def _geometry_hash(wkb):
 # ----------------------------------------------------------------------
 # criteria table parsing
 # ----------------------------------------------------------------------
+def _criterion_text(value):
+    if value is None:
+        return ""
+    for attr in ("catalogPath", "name"):
+        try:
+            text = getattr(value, attr, None)
+            if isinstance(text, str) and text:
+                return text
+        except Exception:
+            pass
+    return str(value)
+
+
+def _criterion_weight(value):
+    if value is None or str(value).strip() == "":
+        return 1.0
+    text = str(value).strip().replace(",", ".")
+    try:
+        return float(text)
+    except ValueError:
+        arcpy.AddWarning(
+            f"Invalid criterion weight '{value}'; using 1.0 instead."
+        )
+        return 1.0
+
+
 def _parse_criteria_table(raw):
     rows = []
     if not raw:
         return rows
-    for row_str in raw.split(";"):
-        row_str = row_str.strip()
-        if not row_str:
-            continue
-        reader = csv.reader(io.StringIO(row_str), delimiter=" ")
-        parts = next(reader, None)
-        if not parts:
-            continue
-        try:
-            weight = float(parts[-1])
-            field_name = parts[-2]
-            layer_path = " ".join(parts[:-2]).strip("'").strip('"')
-        except (ValueError, IndexError):
-            weight = 1.0
-            if len(parts) >= 2:
-                field_name = parts[-1]
-                layer_path = " ".join(parts[:-1]).strip("'").strip('"')
-            else:
-                continue
-        if layer_path and field_name:
-            rows.append((layer_path, field_name, weight))
-    return rows
 
+    def parse_text_row(row_text):
+        if not row_text:
+            return None
+        text = str(row_text).strip()
+        if not text:
+            return None
+        try:
+            parts = next(csv.reader(
+                io.StringIO(text), delimiter=" ", quotechar="'",
+                skipinitialspace=True
+            ))
+        except Exception:
+            parts = text.split()
+        parts = [part.strip() for part in parts]
+        if len(parts) < 2:
+            return None
+        layer_path = parts[0].strip("'\"")
+        field_name = parts[1].strip("'\"")
+        weight = _criterion_weight(parts[2] if len(parts) >= 3 else None)
+        if layer_path and field_name:
+            return layer_path, field_name, weight
+        return None
+
+    # ArcGIS returns a ValueTable object for a GPValueTable parameter.
+    if hasattr(raw, "rowCount") and hasattr(raw, "getRow"):
+        try:
+            for index in range(int(raw.rowCount)):
+                row = parse_text_row(raw.getRow(index))
+                if row:
+                    rows.append(row)
+            return rows
+        except Exception:
+            pass
+
+    if isinstance(raw, (list, tuple)):
+        for row in raw:
+            if isinstance(row, (list, tuple)):
+                values = list(row)
+                if len(values) < 2:
+                    continue
+                layer_path = _criterion_text(values[0]).strip().strip("'\"")
+                field_name = _criterion_text(values[1]).strip().strip("'\"")
+                weight = _criterion_weight(values[2] if len(values) >= 3 else None)
+                if layer_path and field_name:
+                    rows.append((layer_path, field_name, weight))
+            else:
+                parsed = parse_text_row(row)
+                if parsed:
+                    rows.append(parsed)
+        return rows
+
+    for row_str in str(raw).split(";"):
+        parsed = parse_text_row(row_str)
+        if parsed:
+            rows.append(parsed)
+    return rows
 
 # ----------------------------------------------------------------------
 # template and criterion validation
@@ -362,22 +445,26 @@ def _write_output(output_fc_path, sums, output_sum_field, output_std_field):
 # main
 # ----------------------------------------------------------------------
 try:
-    # --- INPUT PARAMETERS (v1.1.0 order) ---
-    criteria_table = arcpy.GetParameterAsText(0)
-    output_fc_path = arcpy.GetParameterAsText(1)
-    output_sum_field = (arcpy.GetParameterAsText(2) or "").strip()
-    output_std_field = (arcpy.GetParameterAsText(3) or "").strip()
+    # --- INPUT PARAMETERS (v1.0.0 order) ---
+    criteria_table = arcpy.GetParameter(0)
+    if criteria_table is None:
+        criteria_table = arcpy.GetParameterAsText(0)
+    diversity_domain = _normalize_domain(arcpy.GetParameterAsText(1))
+    output_fc_path = arcpy.GetParameterAsText(2)
+    output_sum_field = (arcpy.GetParameterAsText(3) or "").strip()
+    output_std_field = (arcpy.GetParameterAsText(4) or "").strip()
 
+    default_sum_field, default_std_field = _default_field_names(diversity_domain)
     if not output_sum_field:
-        output_sum_field = DEFAULT_SUM_FIELD
+        output_sum_field = default_sum_field
         arcpy.AddMessage(
-            f"Sum output field not provided; using default '{DEFAULT_SUM_FIELD}'."
+            f"Sum output field not provided; using default '{default_sum_field}'."
         )
     if not output_std_field:
-        output_std_field = DEFAULT_STD_FIELD
+        output_std_field = default_std_field
         arcpy.AddMessage(
             f"Standardized output field not provided; using default "
-            f"'{DEFAULT_STD_FIELD}'."
+            f"'{default_std_field}'."
         )
 
     criteria_rows = _parse_criteria_table(criteria_table)
