@@ -6,7 +6,7 @@ Version: v.1.0.0.
 Short description: Calculates the Steinhaus Vertical Relief Index (R_M) (Steinhaus, 1947) for a selected landscape feature (raster) within each polygon of an analytical grid and performs Min-Max standardization.
 Optionally exports profile lines (RM_Lines) and profile points (RM_Points) to the target GDB.
 Author: Tomasz Bartuś (bartus[at]agh.edu.pl)
-2026-11-11
+2026-12-12
 """
 
 import arcpy

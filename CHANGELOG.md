@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+- Add tools for generating analytical grids
+- Develop a tool for selecting the size of the analytical grid based on the observation of the number of categories occurring within the basic fields of the grid (Eiden, Kayadjanian & Vidalm Claude, 2000, *From land cover to landscape diversity in the European Union*)
 - Planned new metrics and diversity indices
 - Further improvements to vector and raster processing workflows
 - Updates to documentation and user guides
@@ -15,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [1.0.0] - 2026-11-11
+## [1.0.0] - 2026-12-12
 ### Added
 - **New Raster Metrics (`R_SDm`, `R_SDcm`):** Introduced Modified Standard Deviation (`R_SDm`) and Modified Circular Standard Deviation (`R_SDcm`) for continuous and circular raster features. Both incorporate user-defined slope-based filtering (`slope <= threshold`) to eliminate high-variability artifacts in flat topography (e.g., aspect noise on flat terrain).
 - **Aggregation Tool (`AR`):** Added Aggregating Ratings (AR) for combining standardized partial criteria with optional weights and Min–Max standardization. Criteria must be full copies of the same analytical grid; the first criterion is the spatial template, and the output inherits its geometry and `OBJECTID`. The output keeps the inherited `OBJECTID` and the `R_AR` and `SR_AR` fields; criterion-specific attributes are removed. The tool validates coordinate system, extent, feature count, `OBJECTID` set and geometry, and prevents the output path from overwriting a criterion.

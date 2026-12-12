@@ -5,7 +5,7 @@ Tool: R_SDc (Circular Standard Deviation for Raster)
 Version: v.1.0.0.
 Short description: Calculates the Circular Standard Deviation (SDc) for a selected circular landscape feature (raster) within each polygon of an analytical grid and performs Min-Max standardization.
 Author: Tomasz Bartuś (bartus[at]agh.edu.pl)
-2026-11-11
+2026-12-12
 """
 
 import arcpy

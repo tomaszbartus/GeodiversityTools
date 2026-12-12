@@ -5,7 +5,7 @@ Tool: L_Tl (Total Line Length)
 Version: v.1.0.0.
 Short description: Calculates the total length of line features of a selected landscape feature within each polygon of an analytical grid and creates a new, standalone output feature class with user-defined fields.
 Author: Tomasz Bartuś (bartus[at]agh.edu.pl)
-2026-11-11
+2026-12-12
 """
 
 import arcpy

@@ -5,7 +5,7 @@ Tool: P_Ne (Number of Geosites / Point Features)
 Version: v.1.0.0.
 Short description: Calculates the number of geosites (point features) within each polygon of the analytical grid and creates a new, standalone output feature class with user-defined fields.
 Author: Tomasz Bartuś (bartus[at]agh.edu.pl)
-2026-11-11
+2026-12-12
 """
 
 import arcpy

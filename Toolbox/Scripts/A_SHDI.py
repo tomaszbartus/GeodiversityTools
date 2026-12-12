@@ -5,7 +5,7 @@ Tool: AA_SHDI (Shannon-Weaver Diversity Index)
 Version: v.1.0.0.
 Short description: Calculates the Shannon–Weaver diversity index (SHDI) for a selected landscape feature in each polygon of an analytical grid and creates a new, standalone output feature class with user-defined fields.
 Author: Tomasz Bartuś (bartus[at]agh.edu.pl)
-2026-11-11
+2026-12-12
 """
 
 import arcpy

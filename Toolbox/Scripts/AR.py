@@ -5,7 +5,7 @@ Tool: AR (Aggregating Ratings)
 Version: v.1.0.0
 Short description: Aggregates multiple standardized partial criteria feature classes that are full copies of the same analytical grid. The first criterion is used as the spatial template; OBJECTID is the join key.
 Author: Tomasz Bartuś (bartus[at]agh.edu.pl)
-2026-12-09
+2026-12-12
 
 Parameter order (v1.0.0):
   0 criteria_table      (layer, field, weight)

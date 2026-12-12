@@ -5,7 +5,7 @@ Tool: P_Nc (Number of Point Features Categories)
 Version: v.1.0.0.
 Short description: Calculates the number of point feature categories of a selected landscape feature within each polygon of an analytical grid and creates a new, standalone output feature class.
 Author: Tomasz Bartuś (bartus[at]agh.edu.pl)
-2026-11-11
+2026-12-12
 """
 
 import arcpy
