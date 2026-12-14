@@ -190,6 +190,90 @@ def _validate_output_workspace(output_fc_path):
         raise arcpy.ExecuteError
 
 
+def _is_temp_dir(path):
+    """Zwraca True, gdy ścieżka wskazuje przestrzeń roboczą scratch ArcGIS Pro."""
+    if not path:
+        return False
+    try:
+        low = os.path.normcase(os.path.abspath(str(path)))
+    except Exception:
+        low = os.path.normcase(str(path))
+    for attr in ("scratchGDB", "scratchFolder"):
+        try:
+            value = getattr(arcpy.env, attr, None)
+        except Exception:
+            value = None
+        if value:
+            scratch = os.path.normcase(os.path.abspath(str(value)))
+            if low == scratch:
+                return True
+    return False
+
+
+def _is_gdb_workspace(path):
+    """Sprawdza, czy ścieżka jest istniejącą, nietymczasową geobazą plikową."""
+    if not path:
+        return False
+    text = str(path).strip()
+    if not text.lower().endswith(".gdb"):
+        return False
+    if _is_temp_dir(text):
+        return False
+    try:
+        return bool(arcpy.Exists(text))
+    except Exception:
+        return False
+
+
+def resolve_output_geodatabase(output_fc_path, grid_fl):
+    """Kieruje wynik do geobazy plikowej, gdy wskazany folder nią nie jest.
+
+    Domyślne okno narzędzia może wskazać katalog tymczasowy (np. folder
+    roboczy ArcGIS Pro) albo nazwę bez ścieżki. W takim przypadku wynik jest
+    zapisywany w domyślnej geobazie projektu, a gdy ta jest niedostępna —
+    w geobazie analitycznej siatki. Nazwa wyniku pozostaje bez zmian.
+    """
+    path = (output_fc_path or "").strip()
+    if not path:
+        return output_fc_path
+    if path.lower().endswith(".shp"):
+        return output_fc_path
+    folder = os.path.dirname(path)
+    if folder and _is_gdb_workspace(folder):
+        return output_fc_path
+    name = os.path.basename(path)
+    candidates = []
+    try:
+        candidates.append(arcpy.mp.ArcGISProject("CURRENT").defaultGeodatabase)
+    except Exception:
+        pass
+    try:
+        desc = arcpy.Describe(grid_fl)
+        candidates.append(getattr(desc, "path", None))
+        catalog = getattr(desc, "catalogPath", None)
+        if catalog:
+            candidates.append(os.path.dirname(str(catalog)))
+    except Exception:
+        pass
+    try:
+        candidates.append(getattr(arcpy.env, "workspace", None))
+    except Exception:
+        pass
+    for candidate in candidates:
+        if not candidate:
+            continue
+        candidate = str(candidate).strip()
+        if not _is_gdb_workspace(candidate):
+            continue
+        new_path = os.path.join(candidate, name) if name else candidate
+        arcpy.AddWarning(
+            f"Output location '{path}' is not inside a file geodatabase. "
+            f"The result will be saved to '{new_path}'."
+        )
+        return new_path
+    return output_fc_path
+
+
 def _validate_grid_id_field(fc, field_name):
     """
     Sprawdza, czy pole identyfikacyjne siatki nadaje się do użycia jako
@@ -472,6 +556,7 @@ def safe_write_to_new_feature_class(
         arcpy.AddError("Error: Output feature class path is empty.")
         raise arcpy.ExecuteError
 
+    output_fc_path = resolve_output_geodatabase(output_fc_path, grid_fl)
     _validate_output_workspace(output_fc_path)
 
     protected = {_normalize_path(_catalog_path(grid_fl))}
@@ -538,17 +623,8 @@ def safe_write_to_new_feature_class(
                 row[2] = 0.0
             cursor.updateRow(row)
 
-    # 8. Automatyczne dodanie nowej warstwy do aktywnej mapy w ArcGIS Pro.
-    #    Poza ArcGIS Pro (lub bez aktywnej mapy) nie przerywamy narzędzia -
-    #    output jest już zapisany, więc zgłaszamy tylko ostrzeżenie.
-    try:
-        aprx = arcpy.mp.ArcGISProject("CURRENT")
-        map_obj = aprx.activeMap
-        if map_obj:
-            map_obj.addDataFromPath(output_fc_path)
-    except Exception as exc:
-        arcpy.AddWarning(
-            f"Output was created, but could not be added to the current map: {exc}"
-        )
+    # 8. Warstwa wyniku jest dodawana do aktywnej mapy automatycznie przez
+    #    ArcGIS Pro na podstawie parametru wyjściowego (output_fc_path).
+    #    Ręczne addDataFromPath powodowało podwójną warstwę wyniku.
 
     arcpy.AddMessage("Successfully generated output feature class.")
