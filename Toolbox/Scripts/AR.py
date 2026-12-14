@@ -479,6 +479,7 @@ try:
     criteria_rows = resolved_rows
 
     # Output path and field-name validation before anything is deleted.
+    output_fc_path = core.resolve_output_geodatabase(output_fc_path, criteria_rows[0][0])
     _validate_output_workspace(output_fc_path)
     output_sum_field = _validate_field_name(
         output_sum_field, "Raw output field", output_std_field
@@ -527,18 +528,8 @@ try:
     _write_output(output_fc_path, sums, output_sum_field, output_std_field)
     arcpy.AddMessage("Aggregation and Min-Max standardization completed.")
 
-    # Add to the active map when running inside ArcGIS Pro.
-    try:
-        aprx = arcpy.mp.ArcGISProject("CURRENT")
-        map_obj = aprx.activeMap
-        if map_obj:
-            map_obj.addDataFromPath(output_fc_path)
-        arcpy.AddMessage("Output layer added to the active map.")
-    except Exception as exc:
-        arcpy.AddWarning(
-            f"Aggregation completed successfully, but the output could not be "
-            f"added to the current map: {exc}"
-        )
+    # The output layer is added to the active map automatically by ArcGIS Pro
+    # through the output parameter (output_fc_path).
 
 except arcpy.ExecuteError:
     arcpy.AddError("Geoprocessing error occurred:")
