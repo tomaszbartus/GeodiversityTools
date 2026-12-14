@@ -127,7 +127,7 @@ Test data have been prepared for testing diversity indices. For more information
 ## Citation
 
 If you use these tools in research, please cite appropriately:
-Bartuś, T. (2026). Geodiversity Tools for ArcGIS Pro (version 0.2.0). https://github.com/tomaszbartus/GeodiversityTools.
+Bartuś, T. (2026). Geodiversity Tools for ArcGIS Pro (v1.0.0). https://github.com/tomaszbartus/GeodiversityTools.
 
 ---
 
