@@ -28,6 +28,7 @@ try:
 
     # --- USER-DEFINED OUTPUT PARAMETERS ---
     output_fc_path = arcpy.GetParameterAsText(5)  # 4 - Output feature class path (DE Feature Class, Output)
+    output_fc_path = core.resolve_output_path(output_fc_path, grid_fl, landscape_fl, "P_Ne", arcpy.GetParameterAsText(4))
 
     # Domyślne nazwy pól wynikowych. Używane, gdy użytkownik pozostawi pole puste.
     default_raw_field = "R_Ne_feature_P"

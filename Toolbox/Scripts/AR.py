@@ -479,7 +479,7 @@ try:
     criteria_rows = resolved_rows
 
     # Output path and field-name validation before anything is deleted.
-    output_fc_path = core.resolve_output_geodatabase(output_fc_path, criteria_rows[0][0])
+    output_fc_path = core.resolve_output_path(output_fc_path, criteria_rows[0][0], None, "AR", diversity_domain)
     _validate_output_workspace(output_fc_path)
     output_sum_field = _validate_field_name(
         output_sum_field, "Raw output field", output_std_field

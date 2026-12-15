@@ -1,5 +1,6 @@
 # coding=utf-8
 import os
+import re
 
 import arcpy
 
@@ -272,6 +273,130 @@ def resolve_output_geodatabase(output_fc_path, grid_fl):
         )
         return new_path
     return output_fc_path
+
+
+_DOMAIN_CODES = ("D", "GEO", "MOR", "PED", "HYD", "TOP")
+
+_TRANSLIT = str.maketrans(
+    "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ",
+    "acelnoszzACELNOSZZ",
+)
+
+
+def _clean_output_name(value):
+    """Zamienia nazwę wejścia na bezpieczny człon nazwy wyniku."""
+    if value is None:
+        return None
+    name = getattr(value, "name", None)
+    if not name:
+        name = os.path.basename(str(value))
+    name = str(name).translate(_TRANSLIT)
+    name = os.path.splitext(name)[0]
+    name = re.sub(r"[^0-9A-Za-z_]+", "_", name).strip("_")
+    if not name:
+        return None
+    if name[0].isdigit():
+        name = "F_" + name
+    return name[:45]
+
+
+def parse_domain_code(raw):
+    """Zamienia wartość parametru diversity_domain na kod (D, GEO, ...)."""
+    if raw is None:
+        return "D"
+    text = str(raw).strip()
+    if not text:
+        return "D"
+    upper = text.upper()
+    if upper in _DOMAIN_CODES:
+        return upper
+    if text.isdigit():
+        index = int(text)
+        if 0 <= index < len(_DOMAIN_CODES):
+            return _DOMAIN_CODES[index]
+    match = re.search(r"\(\s*(D|GEO|MOR|PED|HYD|TOP)\s*\)", upper)
+    if match:
+        return match.group(1)
+    aliases = {
+        "D": ("GENERIC", "TOTAL"),
+        "GEO": ("GEOLOGICAL", "GEOLOGIC"),
+        "MOR": ("MORPHOLOGICAL", "MORPHO"),
+        "PED": ("PEDOLOGICAL", "PEDO"),
+        "HYD": ("HYDROLOGICAL", "HYDRO"),
+        "TOP": ("TOPOCLIMATIC", "TOPOCLIMATE"),
+    }
+    for code, words in aliases.items():
+        if any(word in upper for word in words):
+            return code
+    return "D"
+
+
+def _is_auto_output_basename(base, feature, tool_id):
+    """Sprawdza, czy nazwa wyniku jest automatyczna (bez własnej nazwy użytkownika)."""
+    if not base:
+        return True
+    low = base.lower()
+    tool = tool_id.lower()
+    alias = tool_id.replace("_", "").lower()
+    domains = "|".join(code.lower() for code in _DOMAIN_CODES)
+    if feature:
+        feat = feature.lower()
+        if low in ("{}_{}".format(feat, tool), "{}_{}".format(feat, alias)):
+            return True
+        if re.match(r"^" + re.escape(feat) + r"_" + re.escape(tool) + r"[\d_]*$", low):
+            return True
+        if re.match(r"^" + re.escape(feat) + r"_" + re.escape(alias) + r"[\d_]*$", low):
+            return True
+        if re.match(r"^(" + domains + r")_" + re.escape(feat) + r"_" + re.escape(tool) + r"$", low):
+            return True
+        return False
+    if low in (tool, alias):
+        return True
+    if re.match(r"^(" + domains + r")_" + re.escape(tool) + r"$", low):
+        return True
+    if re.match(r"^" + re.escape(alias) + r"[\d_]*$", low):
+        return True
+    return False
+
+
+def apply_domain_output_name(output_fc_path, feature_source, tool_id, domain_raw):
+    """Nadaje automatycznej nazwie wyniku postać <Domain>_<Feature>_<ToolID> (lub <Domain>_AR).
+
+    Działa jako zabezpieczenie, gdy walidator narzędzia nie wykona się w starszej
+    wersji ArcGIS Pro. Nazwy podane przez użytkownika pozostają bez zmian.
+    """
+    if not tool_id:
+        return output_fc_path
+    path = output_fc_path.strip() if isinstance(output_fc_path, str) else output_fc_path
+    if path and str(path).lower().endswith(".shp"):
+        return output_fc_path
+    feature = _clean_output_name(feature_source) if feature_source is not None else None
+    if feature_source is not None and not feature:
+        return output_fc_path
+    domain = parse_domain_code(domain_raw)
+    if feature:
+        fc_name = "{}_{}_{}".format(domain, feature, tool_id)
+    else:
+        fc_name = "{}_{}".format(domain, tool_id)
+    folder = os.path.dirname(str(path)) if path else ""
+    base = os.path.basename(str(path)) if path else ""
+    if not base or _is_auto_output_basename(base, feature, tool_id):
+        return os.path.join(folder, fc_name) if folder else fc_name
+    return output_fc_path
+
+
+def resolve_output_path(output_fc_path, grid_fl, feature_source=None, tool_id=None, domain_raw=None):
+    """Ujednolica nazwę wyniku (domena) i kieruje zapis do geobazy plikowej."""
+    path = apply_domain_output_name(output_fc_path, feature_source, tool_id, domain_raw)
+    if path != output_fc_path and path:
+        try:
+            arcpy.AddMessage(
+                "Output feature class name resolved to '{}' ({}).".format(
+                    os.path.basename(str(path)), parse_domain_code(domain_raw))
+            )
+        except Exception:
+            pass
+    return resolve_output_geodatabase(path, grid_fl)
 
 
 def _validate_grid_id_field(fc, field_name):
