@@ -41,6 +41,7 @@ try:
 
     # --- USER-DEFINED OUTPUT PARAMETERS ---
     output_fc_path = arcpy.GetParameterAsText(4)  # Ścieżka wyjściowej klasy obiektów
+    output_fc_path = core.resolve_output_path(output_fc_path, grid_fl, landscape_ras, "R_M", arcpy.GetParameterAsText(3))
     output_raw_field = arcpy.GetParameterAsText(5)  # Nazwa pola surowego wskaźnika R_M
     output_std_field = arcpy.GetParameterAsText(6)  # Nazwa pola zestandaryzowanego (Min-Max)
     generate_profile_lines = (arcpy.GetParameterAsText(7) or "false").strip().lower() in ("true", "1", "yes")

@@ -27,6 +27,7 @@ try:
 
     # --- USER-DEFINED OUTPUT PARAMETERS ---
     output_fc_path = arcpy.GetParameterAsText(4)  # Ścieżka wyjściowej klasy obiektów
+    output_fc_path = core.resolve_output_path(output_fc_path, grid_fl, landscape_ras, "R_SD", arcpy.GetParameterAsText(3))
     output_raw_field = arcpy.GetParameterAsText(5)  # Nazwa pola surowego odchylenia standardowego
     output_std_field = arcpy.GetParameterAsText(6)  # Nazwa pola zestandaryzowanego (Min-Max)
     default_raw_field = "R_SD_feature_R"

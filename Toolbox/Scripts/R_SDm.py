@@ -31,6 +31,7 @@ try:
 
     # --- USER-DEFINED OUTPUT PARAMETERS ---
     output_fc_path = arcpy.GetParameterAsText(6)  # Ścieżka wyjściowej klasy obiektów
+    output_fc_path = core.resolve_output_path(output_fc_path, grid_fl, landscape_ras, "R_SDm", arcpy.GetParameterAsText(5))
     output_raw_field = arcpy.GetParameterAsText(7)  # Nazwa pola surowego R_SDm
     output_std_field = arcpy.GetParameterAsText(8)  # Nazwa pola zestandaryzowanego (Min-Max)
     default_raw_field = "R_SDm_feature_R"
