@@ -1,7 +1,9 @@
 # Geodiversity Tools for ArcGIS Pro
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25789734.svg)](https://doi.org/10.5281/zenodo.25789734)
+
 **Author:** Tomasz Bartuś  
-**Version:** 1.0.0  
+**Version:** 1.1.0  
 **ArcGIS Pro:** 3.x
 
 ## Overview
@@ -22,6 +24,8 @@ The workflows support analyses such as:
   - diversity of point (P) features based on the number of elements (`P_Ne`), number of categories (`P_Nc`), and unit entropy (`P_Hu`)
 - **Raster-based (R) landscape metrics:**
   - diversity of continuous regionalized variables based on: standard deviation (`R_SD`), modified standard deviation (`R_SDm`), circular standard deviation (`R_SDc`), modified circular standard deviation (`R_SDcm`), and Steinhaus vertical relief index (`R_M`)
+- **Grid generation tool:**
+  - artificial analytical grid generator (`AG`) producing regular grids of squares, brick-pattern squares, regular hexagons or equilateral triangles with a defined cell area, origin and boundary mode
 - **Aggregation tool:**
   - partial criteria aggregation tool (`AR`) supporting custom weighting of partial assessments
 
@@ -56,10 +60,14 @@ GeodiversityTools/
 │   │   └── ...
 │   │
 │   ├── Scripts/
+│   │   ├── AG.py
+│   │   ├── AR.py
 │   │   ├── A_Nc.py
 │   │   ├── A_Ne.py
 │   │   ├── A_SHDI.py
-│   │   └── ...
+│   │   ├── ...
+│   │   ├── geodiversity_core.py
+│   │   └── grid_core.py
 │   └── GeodiversityTools.atbx
 │
 ├── CHANGELOG.md
@@ -74,6 +82,7 @@ GeodiversityTools/
 - Clean Python implementation using `arcpy` and Spatial Analyst
 - Support for analyses of regionalized discrete and continuous variables
 - Support for grid-based analysis and raster–polygon overlays
+- Support for generating artificial analytical grids (`AG`) with regular cells: squares, brick-pattern squares, regular hexagons or equilateral triangles
 - Support for assessments aggregation
 - Support for file geodatabase (`.gdb`) feature classes; shapefiles (`.shp`) are not supported.
 - Integrated output standardization of geodiversity metrics, ensuring their comparability for cross-grid and cross-region analyses
@@ -114,6 +123,8 @@ Default output names are generated from the selected domain, the input feature l
 
 The `diversity_domain` parameter is used for naming only and does not affect calculations. The default value is `D`.
 
+The analytical grid generator is identified as `AG` (Artificial Grids). Its default output name is `<Feature>_AG` derived from the extent source or mask layer name (e.g., `Lito_AG`), or `AG_Grid` when no source layer is specified. The `GRID_ID` field of the generated grid can be used as `grid_id_field` in the partial-criterion and aggregation tools.
+
 ---
 
 ## Test Data
@@ -126,8 +137,23 @@ Test data have been prepared for testing diversity indices. For more information
 
 ## Citation
 
-If you use these tools in research, please cite appropriately:
-Bartuś, T. (2026). Geodiversity Tools for ArcGIS Pro (v1.0.0). https://github.com/tomaszbartus/GeodiversityTools.
+If you use these tools in research, please cite:
+
+**All versions (concept DOI, always resolves to the latest release):**
+
+Bartuś, T. (2026). Geodiversity Tools for ArcGIS Pro [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25789734
+
+**Specific version:** use the version DOI from the table below, for example for v1.0.0:
+
+Bartuś, T. (2026). Geodiversity Tools for ArcGIS Pro (v1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25789797
+
+### Version DOIs
+
+| Version | Zenodo DOI |
+|---|---|
+| v0.1.0 | [10.5281/zenodo.25789735](https://doi.org/10.5281/zenodo.25789735) |
+| v0.2.0 | [10.5281/zenodo.25789770](https://doi.org/10.5281/zenodo.25789770) |
+| v1.0.0 | [10.5281/zenodo.25789797](https://doi.org/10.5281/zenodo.25789797) |
 
 ---
 

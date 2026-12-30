@@ -8,12 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
-- Add tools for generating analytical grids
-- Develop a tool for selecting the size of the analytical grid based on the observation of the number of categories occurring within the basic fields of the grid (Eiden, Kayadjanian & Vidalm Claude, 2000, *From land cover to landscape diversity in the European Union*)
+- **Support for natural analytical grids and automatic area normalization:** The current version of Geodiversity Tools is designed for artificial regular grids (e.g., square or hexagonal). This choice ensures comparability of indicators within units of constant area, allowing direct standardization of results without additional area weights. However, when natural grids are used (e.g., catchments, physical-geographical units), indicator values require prior normalization (division by the area of the unit) before Min–Max standardization. In the current toolbox architecture this process is left to the user; future versions will include a native option to define the grid type (natural vs. artificial) and an automatic normalization procedure to minimize the risk of interpretation errors.
+- **Point-based grid output (centroids):** Add an option to output a regular point grid (centroids) instead of the polygon analytical grid, to enable interpolation of geodiversity as a continuous variable.
+- **Optimal basic field size tool (Eiden et al., 2000):** Develop a tool to help calculate the optimal basic field size. The output could be a table with calculated indicators: minimum, maximum and mean number of categories in a basic field, skewness and kurtosis (Eiden, Kayadjanian & Vidalm Claude, 2000, *From land cover to landscape diversity in the European Union*).
 - Planned new metrics and diversity indices
 - Further improvements to vector and raster processing workflows
 - Updates to documentation and user guides
 - Align `P_Nc` with custom grid identifiers (currently `NEAR_FID` is mapped directly to `StatZoneID`, which assumes `OBJECTID` as the grid key)
+
+---
+
+## [1.1.0] - 2026-12-29
+### Added
+- **Artificial Grids tool (`AG`):** Added Artificial Grids (AG) in the new Grid Tools toolset. The tool generates regular artificial analytical grids with cells in the shape of squares (`SQUARE`), brick-pattern squares (`BRICK`), regular hexagons (`HEXAGON`) or equilateral triangles (`TRIANGLE`). The grid is defined in a projected coordinate system by cell area (`field_area_m2`), grid origin mode (`EXTENT` or `CRS`) and offsets (`offset_x`, `offset_y`). The working area is determined from an extent and an optional polygon mask, and the boundary mode (`CONTAINED` by default, `CLIP`, `FULL`, `CENTROID`) controls which cells are written. The output polygon feature class contains `GRID_ID`, `ROW_I`, `COL_I`, `TRI_DIR`, `AREA_M2` and `FULL_AREA`; a control report (pitch/remainder ratios, full cells and fragments, area share) is written to the geoprocessing messages. `GRID_ID` can be used as `grid_id_field` in the partial-criterion tools.
 
 ---
 
